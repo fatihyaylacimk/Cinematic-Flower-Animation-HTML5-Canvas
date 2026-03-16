@@ -1,0 +1,526 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Flower Scene</title>
+<style>
+html,body{
+margin:0;
+background:#000;
+overflow:hidden;
+width:100%;
+height:100%;
+}
+canvas{display:block;}
+.hint{
+position:fixed;
+top:10px;
+left:50%;
+transform:translateX(-50%);
+color:white;
+font-family:Arial;
+font-size:14px;
+opacity:0.7;
+}
+</style>
+</head>
+
+<body>
+<canvas id="canvas"></canvas>
+<div class="hint">Click once to enable footstep sound</div>
+
+<script>
+
+const canvas=document.getElementById("canvas")
+const ctx=canvas.getContext("2d")
+
+function resize(){
+canvas.width=window.innerWidth
+canvas.height=window.innerHeight
+scene.groundY=canvas.height*0.62
+scene.flower.x=canvas.width*0.68
+}
+window.addEventListener("resize",resize)
+
+const scene={
+groundY:0,
+cameraX:0,
+zoom:1,
+
+state:"walkToFlower",
+stateTime:0,
+totalTime:0,
+
+character:{x:120,y:0,walkCycle:0,holdingFlower:false,holdingHeart:false},
+
+flower:{
+x:0,y:0,
+grow:0.08,
+petalsOpen:new Array(12).fill(0),
+visible:true,
+burstDone:false
+},
+
+hearts:[],
+mist:[],
+leafParticles:[],
+glowBurst:0
+}
+
+resize()
+scene.character.y=scene.groundY
+scene.flower.y=scene.groundY
+
+/* -------- MIST -------- */
+
+for(let i=0;i<60;i++){
+scene.mist.push({
+x:Math.random()*canvas.width,
+y:Math.random()*canvas.height,
+speed:Math.random()*0.3+0.1,
+size:Math.random()*120+80,
+alpha:Math.random()*0.15
+})
+}
+
+/* -------- AUDIO -------- */
+
+let audioCtx=null
+let audioEnabled=false
+let lastStep=0
+
+function enableAudio(){
+if(!audioCtx){
+audioCtx=new (window.AudioContext||window.webkitAudioContext)()
+}
+audioCtx.resume()
+audioEnabled=true
+document.querySelector(".hint").style.display="none"
+}
+
+window.addEventListener("pointerdown",enableAudio)
+window.addEventListener("keydown",enableAudio)
+
+function playFootstep(){
+if(!audioEnabled)return
+const now=audioCtx.currentTime
+const osc=audioCtx.createOscillator()
+const gain=audioCtx.createGain()
+
+osc.type="triangle"
+osc.frequency.setValueAtTime(120,now)
+osc.frequency.exponentialRampToValueAtTime(70,now+0.05)
+
+gain.gain.setValueAtTime(0.0001,now)
+gain.gain.exponentialRampToValueAtTime(0.03,now+0.01)
+gain.gain.exponentialRampToValueAtTime(0.0001,now+0.08)
+
+osc.connect(gain)
+gain.connect(audioCtx.destination)
+
+osc.start(now)
+osc.stop(now+0.09)
+}
+
+/* -------- PARTICLES -------- */
+
+function spawnBurstHearts(count){
+for(let i=0;i<count;i++){
+scene.hearts.push({
+x:scene.flower.x,
+y:scene.groundY-120,
+vx:(Math.random()-0.5)*3,
+vy:-Math.random()*3,
+size:Math.random()*0.2+0.15,
+life:0,
+maxLife:2+Math.random()*1.5,
+alpha:1
+})
+}
+}
+
+function spawnLeaves(){
+for(let i=0;i<12;i++){
+scene.leafParticles.push({
+x:scene.flower.x,
+y:scene.groundY-130,
+vx:(Math.random()-0.5)*2,
+vy:-Math.random()*1.5,
+life:0,
+maxLife:3,
+size:Math.random()*6+4
+})
+}
+}
+
+/* -------- UPDATE -------- */
+
+function update(dt){
+
+scene.stateTime+=dt
+scene.totalTime+=dt
+
+const ch=scene.character
+const fl=scene.flower
+
+if(scene.state==="walkToFlower"){
+ch.walkCycle+=dt*8
+ch.x+=dt*95
+
+const phase=Math.sin(ch.walkCycle)
+const now=performance.now()*0.001
+
+if(phase>0.97 && now-lastStep>0.23){
+playFootstep()
+lastStep=now
+}
+
+if(ch.x>=fl.x-70){
+scene.state="growFlower"
+scene.stateTime=0
+}
+}
+
+else if(scene.state==="growFlower"){
+fl.grow=Math.min(1,scene.stateTime/1.8)
+if(scene.stateTime>=1.8){
+scene.state="openPetals"
+scene.stateTime=0
+}
+}
+
+else if(scene.state==="openPetals"){
+
+for(let i=0;i<fl.petalsOpen.length;i++){
+const delay=i*0.08
+const t=Math.max(0,(scene.stateTime-delay)/0.6)
+fl.petalsOpen[i]=Math.min(1,t)
+}
+
+if(!fl.burstDone && fl.petalsOpen.every(v=>v>=1)){
+fl.burstDone=true
+scene.glowBurst=1
+spawnBurstHearts(30)
+spawnLeaves()
+}
+
+if(scene.stateTime>1.8){
+scene.state="pickFlower"
+scene.stateTime=0
+}
+}
+
+else if(scene.state==="pickFlower"){
+if(scene.stateTime>0.5){
+fl.visible=false
+ch.holdingFlower=true
+ch.holdingHeart=true
+scene.state="raiseHeart"
+scene.stateTime=0
+}
+}
+
+else if(scene.state==="raiseHeart"){
+if(scene.stateTime>1.4){
+scene.state="holdPose"
+scene.stateTime=0
+}
+}
+
+else if(scene.state==="holdPose"){
+if(scene.stateTime>1.5){
+scene.state="walkAway"
+scene.stateTime=0
+}
+}
+
+else if(scene.state==="walkAway"){
+ch.walkCycle+=dt*7
+ch.x+=dt*70
+}
+
+/* hearts */
+
+for(let i=scene.hearts.length-1;i>=0;i--){
+let h=scene.hearts[i]
+h.life+=dt
+h.x+=h.vx*60*dt
+h.y+=h.vy*60*dt
+h.vy+=2*dt
+h.alpha=1-h.life/h.maxLife
+if(h.life>=h.maxLife){
+scene.hearts.splice(i,1)
+}
+}
+
+/* leaves */
+
+for(let i=scene.leafParticles.length-1;i>=0;i--){
+let p=scene.leafParticles[i]
+p.life+=dt
+p.x+=p.vx*60*dt
+p.y+=p.vy*60*dt
+p.vy+=1*dt
+if(p.life>p.maxLife)scene.leafParticles.splice(i,1)
+}
+
+/* mist */
+
+for(let m of scene.mist){
+m.x+=m.speed
+if(m.x>canvas.width+200){
+m.x=-200
+m.y=Math.random()*canvas.height
+}
+}
+
+scene.glowBurst=Math.max(0,scene.glowBurst-dt)
+updateCamera(dt)
+}
+
+/* -------- CAMERA -------- */
+
+function updateCamera(dt){
+let targetX=scene.character.x-canvas.width*0.45
+let targetZoom=1
+
+if(scene.state==="openPetals")targetZoom=1.2
+if(scene.state==="raiseHeart")targetZoom=1.45
+
+scene.cameraX+=(targetX-scene.cameraX)*dt*2
+scene.zoom+=(targetZoom-scene.zoom)*dt*2
+}
+
+/* -------- DRAW -------- */
+
+function draw(){
+
+ctx.clearRect(0,0,canvas.width,canvas.height)
+
+ctx.save()
+
+ctx.translate(canvas.width*0.5,canvas.height*0.5)
+ctx.scale(scene.zoom,scene.zoom)
+ctx.translate(-canvas.width*0.5,-canvas.height*0.5)
+ctx.translate(-scene.cameraX,0)
+
+drawMist()
+drawGround()
+drawLensFlare()
+
+if(scene.flower.visible)drawFlower()
+
+drawLeaves()
+drawHearts()
+drawCharacter()
+
+ctx.restore()
+}
+
+function drawMist(){
+for(let m of scene.mist){
+const g=ctx.createRadialGradient(m.x,m.y,0,m.x,m.y,m.size)
+g.addColorStop(0,`rgba(255,255,255,${m.alpha})`)
+g.addColorStop(1,"rgba(255,255,255,0)")
+ctx.fillStyle=g
+ctx.beginPath()
+ctx.arc(m.x,m.y,m.size,0,Math.PI*2)
+ctx.fill()
+}
+}
+
+function drawGround(){
+ctx.strokeStyle="white"
+ctx.lineWidth=2
+ctx.beginPath()
+ctx.moveTo(-2000,scene.groundY)
+ctx.lineTo(4000,scene.groundY)
+ctx.stroke()
+}
+
+/* -------- LENS FLARE -------- */
+
+function drawLensFlare(){
+
+const fl=scene.flower
+const cx=fl.x
+const cy=scene.groundY-130
+
+const rings=[80,120,180]
+
+for(let r of rings){
+
+ctx.strokeStyle="rgba(255,255,200,0.08)"
+ctx.lineWidth=2
+
+ctx.beginPath()
+ctx.arc(cx,cy,r,0,Math.PI*2)
+ctx.stroke()
+
+}
+}
+
+/* -------- FLOWER -------- */
+
+function drawFlower(){
+
+const fl=scene.flower
+
+const stemH=150*fl.grow
+const cx=fl.x
+const cy=scene.groundY-stemH
+
+ctx.strokeStyle="#28ff60"
+ctx.lineWidth=7
+
+ctx.beginPath()
+ctx.moveTo(cx,scene.groundY)
+ctx.lineTo(cx,cy)
+ctx.stroke()
+
+for(let i=0;i<12;i++){
+
+const open=fl.petalsOpen[i]
+if(open<=0)continue
+
+const a=(Math.PI*2*i)/12
+const r=24*open
+
+const px=cx+Math.cos(a)*r
+const py=cy+Math.sin(a)*r
+
+ctx.save()
+ctx.translate(px,py)
+ctx.rotate(a)
+ctx.scale(2*open,1*open)
+
+ctx.fillStyle="white"
+ctx.beginPath()
+ctx.ellipse(0,0,12,6,0,0,Math.PI*2)
+ctx.fill()
+
+ctx.restore()
+}
+
+ctx.fillStyle="#ffd43b"
+ctx.beginPath()
+ctx.arc(cx,cy,10*fl.grow,0,Math.PI*2)
+ctx.fill()
+
+const pulse=1+Math.sin(scene.totalTime*6)*0.25
+
+const glow=ctx.createRadialGradient(cx,cy,0,cx,cy,40*pulse)
+
+glow.addColorStop(0,"rgba(255,255,150,0.8)")
+glow.addColorStop(1,"rgba(255,255,150,0)")
+
+ctx.fillStyle=glow
+ctx.beginPath()
+ctx.arc(cx,cy,40*pulse,0,Math.PI*2)
+ctx.fill()
+}
+
+/* -------- LEAVES -------- */
+
+function drawLeaves(){
+for(let p of scene.leafParticles){
+
+ctx.fillStyle="#6aff6a"
+
+ctx.beginPath()
+ctx.ellipse(p.x,p.y,p.size,p.size/2,0,0,Math.PI*2)
+ctx.fill()
+
+}
+}
+
+/* -------- HEART -------- */
+
+function drawHearts(){
+for(let h of scene.hearts){
+ctx.globalAlpha=h.alpha
+drawHeart(h.x,h.y,h.size*30,"#ff4a6a")
+ctx.globalAlpha=1
+}
+}
+
+function drawHeart(x,y,size,color){
+
+ctx.fillStyle=color
+
+ctx.beginPath()
+ctx.moveTo(x,y)
+ctx.bezierCurveTo(x-size,y-size,x-size*1.5,y+size*0.5,x,y+size)
+ctx.bezierCurveTo(x+size*1.5,y+size*0.5,x+size,y-size,x,y)
+ctx.fill()
+}
+
+/* -------- CHARACTER -------- */
+
+function drawCharacter(){
+
+const ch=scene.character
+const x=ch.x
+const y=scene.groundY
+
+const headY=y-70
+const bodyY=y-20
+
+ctx.strokeStyle="white"
+ctx.lineWidth=5
+
+ctx.beginPath()
+ctx.arc(x,headY,14,0,Math.PI*2)
+ctx.stroke()
+
+ctx.beginPath()
+ctx.moveTo(x,headY+14)
+ctx.lineTo(x,bodyY)
+ctx.stroke()
+
+ctx.beginPath()
+ctx.moveTo(x,bodyY)
+ctx.lineTo(x-20,bodyY+40)
+ctx.stroke()
+
+ctx.beginPath()
+ctx.moveTo(x,bodyY)
+ctx.lineTo(x+20,bodyY+40)
+ctx.stroke()
+
+ctx.beginPath()
+ctx.moveTo(x,headY+20)
+ctx.lineTo(x-25,headY+40)
+ctx.stroke()
+
+ctx.beginPath()
+ctx.moveTo(x,headY+20)
+ctx.lineTo(x+25,headY+40)
+ctx.stroke()
+
+if(ch.holdingHeart){
+drawHeart(x+25,headY-20,18,"#ff334f")
+}
+}
+
+/* -------- LOOP -------- */
+
+let last=performance.now()
+
+function loop(now){
+
+const dt=Math.min((now-last)/1000,0.033)
+last=now
+
+update(dt)
+draw()
+
+requestAnimationFrame(loop)
+
+}
+
+requestAnimationFrame(loop)
+
+</script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+const character = document.getElementById("character")
+const flower = document.getElementById("flower")
+const hearts = document.getElementById("hearts")
+const stepSound = document.getElementById("stepSound")
+
+let position = 100
+let walking = true
+
+function walk(){
+
+if(!walking) return
+
+position += 2
+character.style.left = position + "px"
+
+stepSound.currentTime = 0
+stepSound.play()
+
+if(position >= 550){
+
+walking = false
+growFlower()
+
+}
+
+requestAnimationFrame(walk)
+
+}
+
+function growFlower(){
+
+flower.style.transform = "scale(1)"
+
+setTimeout(createHearts,1000)
+
+}
+
+function createHearts(){
+
+for(let i=0;i<15;i++){
+
+let heart = document.createElement("div")
+heart.className="heart"
+heart.innerHTML="❤"
+
+heart.style.left = (600 + Math.random()*60)+"px"
+heart.style.bottom = (160 + Math.random()*40)+"px"
+
+hearts.appendChild(heart)
+
+}
+
+}
+
+walk()
